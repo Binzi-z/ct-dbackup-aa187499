@@ -1,0 +1,191 @@
+import { NextRequest, NextResponse } from "next/server";
+import { headers } from "next/headers";
+import { getAuthContext, checkPermissionWithContext } from "@/lib/auth/access-control";
+import { PERMISSIONS } from "@/lib/auth/permissions";
+import { MssqlSshTransfer } from "@/lib/adapters/database/mssql/ssh-transfer";
+import { MSSQLConfig } from "@/lib/adapters/definitions";
+import { SshClient } from "@/lib/ssh";
+import { extractSshConfig } from "@/lib/ssh";
+import { overlayCredentialsOnConfig } from "@/lib/adapters/config-resolver";
+import { registerAdapters } from "@/lib/adapters";
+import { logger } from "@/lib/logging/logger";
+import { wrapError } from "@/lib/logging/errors";
+
+registerAdapters();
+
+const log = logger.child({ route: "adapters/test-ssh" });
+
+export async function POST(req: NextRequest) {
+    const ctx = await getAuthContext(await headers());
+
+    if (!ctx) {
+        return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+
+    checkPermissionWithContext(ctx, PERMISSIONS.SOURCES.VIEW);
+
+    try {
+        const body = await req.json();
+        const { config, adapterId, sshCredentialId } = body as { config: Record<string, any>; adapterId?: string; sshCredentialId?: string | null };
+
+        if (!config) {
+            return NextResponse.json(
+                { success: false, message: "Missing config" },
+                { status: 400 }
+            );
+        }
+
+        // Resolve SSH credential profile if provided. This overlays sshUsername,
+        // sshAuthType, sshPassword, sshPrivateKey, and sshPassphrase from the
+        // stored credential record onto the config, so callers using a credential
+        // profile do not need to include these fields inline.
+        let resolvedConfig = { ...config };
+        if (adapterId && sshCredentialId) {
+            try {
+                resolvedConfig = await overlayCredentialsOnConfig(
+                    adapterId,
+                    resolvedConfig,
+                    null,
+                    sshCredentialId
+                ) as Record<string, any>;
+            } catch (overlayError: unknown) {
+                log.warn("Failed to overlay SSH credential", { adapterId, sshCredentialId }, wrapError(overlayError));
+                return NextResponse.json(
+                    { success: false, message: "Failed to resolve SSH credential profile" },
+                    { status: 400 }
+                );
+            }
+        }
+
+        // Normalize: SQLite uses mode:"ssh" with unprefixed SSH fields (host/username/authType/...)
+        // instead of the standard connectionMode:"ssh" with sshHost/sshUsername/... convention.
+        // Lift the unprefixed fields to the prefixed counterparts so that extractSshConfig and
+        // the username check below work uniformly for all adapters.
+        if (resolvedConfig.mode === "ssh" && !resolvedConfig.sshUsername && resolvedConfig.username) {
+            resolvedConfig = {
+                ...resolvedConfig,
+                sshHost: resolvedConfig.sshHost ?? resolvedConfig.host,
+                sshPort: resolvedConfig.sshPort ?? resolvedConfig.port,
+                sshUsername: resolvedConfig.username,
+                sshAuthType: resolvedConfig.sshAuthType ?? resolvedConfig.authType,
+                ...(resolvedConfig.password !== undefined && { sshPassword: resolvedConfig.sshPassword ?? resolvedConfig.password }),
+                ...(resolvedConfig.privateKey !== undefined && { sshPrivateKey: resolvedConfig.sshPrivateKey ?? resolvedConfig.privateKey }),
+                ...(resolvedConfig.passphrase !== undefined && { sshPassphrase: resolvedConfig.sshPassphrase ?? resolvedConfig.passphrase }),
+            };
+        }
+
+        if (!resolvedConfig.sshUsername) {
+            return NextResponse.json(
+                { success: false, message: "SSH username is required" },
+                { status: 400 }
+            );
+        }
+
+        const sshHost = resolvedConfig.sshHost || resolvedConfig.host;
+        const sshPort = resolvedConfig.sshPort || 22;
+
+        // MSSQL uses SFTP-based SSH test (backup path check)
+        if (resolvedConfig.fileTransferMode === "ssh") {
+            return testMssqlSsh(resolvedConfig as MSSQLConfig, sshHost, sshPort);
+        }
+
+        // Generic SSH connection test for all other adapters
+        return testGenericSsh(resolvedConfig, sshHost, sshPort);
+    } catch (error: unknown) {
+        log.error("SSH test route error", {}, wrapError(error));
+        const message =
+            error instanceof Error ? error.message : "Unknown error";
+        return NextResponse.json(
+            { success: false, message },
+            { status: 500 }
+        );
+    }
+}
+
+/**
+ * Generic SSH test: connect and run a simple echo command.
+ */
+async function testGenericSsh(config: Record<string, any>, sshHost: string, sshPort: number) {
+    const sshConfig = extractSshConfig({ ...config, connectionMode: "ssh" });
+    if (!sshConfig) {
+        return NextResponse.json(
+            { success: false, message: "Invalid SSH configuration" },
+            { status: 400 }
+        );
+    }
+
+    const ssh = new SshClient();
+    try {
+        await ssh.connect(sshConfig);
+        const result = await ssh.exec("echo connected");
+
+        if (result.code === 0) {
+            return NextResponse.json({
+                success: true,
+                message: `SSH connection to ${sshHost}:${sshPort} successful`,
+            });
+        }
+
+        return NextResponse.json({
+            success: false,
+            message: `SSH connected but test command failed: ${result.stderr}`,
+        });
+    } catch (connectError: unknown) {
+        const message =
+            connectError instanceof Error
+                ? connectError.message
+                : "SSH connection failed";
+        log.warn("SSH test failed", { sshHost }, wrapError(connectError));
+        return NextResponse.json({ success: false, message });
+    } finally {
+        ssh.end();
+    }
+}
+
+/**
+ * MSSQL-specific SSH test: SFTP connect + backup path check.
+ */
+async function testMssqlSsh(config: MSSQLConfig, sshHost: string, sshPort: number) {
+    const sshTransfer = new MssqlSshTransfer();
+
+    try {
+        await sshTransfer.connect(config);
+
+        const backupPath = config.backupPath || "/var/opt/mssql/backup";
+        const pathResult = await sshTransfer.testBackupPath(backupPath);
+
+        sshTransfer.end();
+
+        if (!pathResult.readable) {
+            return NextResponse.json({
+                success: false,
+                message: `SSH connection to ${sshHost}:${sshPort} successful, but backup path is not accessible: ${backupPath}`,
+            });
+        }
+
+        if (!pathResult.writable) {
+            return NextResponse.json({
+                success: false,
+                message: `SSH connection to ${sshHost}:${sshPort} successful, but backup path is read-only: ${backupPath}`,
+            });
+        }
+
+        return NextResponse.json({
+            success: true,
+            message: `SSH connection to ${sshHost}:${sshPort} successful - backup path ${backupPath} is readable and writable`,
+        });
+    } catch (connectError: unknown) {
+        sshTransfer.end();
+        const message =
+            connectError instanceof Error
+                ? connectError.message
+                : "SSH connection failed";
+
+        log.warn("SSH test failed", { sshHost }, wrapError(connectError));
+
+        return NextResponse.json({
+            success: false,
+            message,
+        });
+    }
+}

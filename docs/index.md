@@ -1,0 +1,210 @@
+---
+layout: home
+
+hero:
+  name: "DBackup"
+  text: "Database Backup Automation"
+  tagline: Self-hosted solution for automating database backups with encryption, compression, and smart retention policies.
+  actions:
+    - theme: brand
+      text: User Guide
+      link: /user-guide/getting-started
+    - theme: alt
+      text: Developer Guide
+      link: /developer-guide/
+    - theme: alt
+      text: API Reference
+      link: https://api.dbackup.app
+
+features:
+  - icon: 🗄️
+    title: Multi-Database Support
+    details: Supports MySQL, MariaDB, PostgreSQL, MongoDB, SQLite, Redis, and Microsoft SQL Server.
+  - icon: 🔒
+    title: Backup Encryption
+    details: AES-256-GCM encryption for backup files with an Encryption Vault, key rotation, and offline Recovery Kits.
+  - icon: 🔓
+    title: No Vendor Lock-In
+    details: Backups are standard database dumps, no proprietary format. Decrypt with a standalone Node.js script and your Recovery Kit, even without DBackup.
+  - icon: 📦
+    title: Compression
+    details: Built-in GZIP and Brotli compression to reduce backup size and storage costs.
+  - icon: ☁️
+    title: Flexible Storage
+    details: 13+ storage adapters including S3, Google Drive, Dropbox, OneDrive, SFTP, Rsync, WebDAV, SMB, FTP, and local filesystem.
+  - icon: 🔀
+    title: Multi-Destination Jobs
+    details: Each backup job can target multiple storage destinations simultaneously for redundancy or off-site copies.
+  - icon: 📅
+    title: Scheduling & Retention
+    details: Cron-based job scheduling with GFS (Grandfather-Father-Son) retention policies for automatic rotation.
+  - icon: 🔔
+    title: Notifications
+    details: 9+ notification adapters including Discord, Slack, Teams, Telegram, Gotify, ntfy, Webhook, SMS, and Email (SMTP).
+  - icon: 🔄
+    title: Restore
+    details: Browse backup history, verify checksums, download files, or restore directly to a database. Supports database remapping and standalone offline recovery.
+  - icon: 👥
+    title: Multi-User & RBAC
+    details: Granular permission system with user groups, SSO/OIDC support (Authentik, PocketID), and audit logging.
+  - icon: 🔗
+    title: API & Webhooks
+    details: Trigger backups via REST API with fine-grained API keys. Includes ready-made cURL, Bash, and Ansible examples.
+  - icon: 📊
+    title: Dashboard & Analytics
+    details: Interactive charts, real-time progress tracking, storage usage history, and auto-refreshing activity feeds.
+  - icon: 🗂️
+    title: Database Explorer
+    details: Browse databases, tables, and live data directly from DBackup. Server-side pagination, full-text search, schema inspection, and deep-link URLs - for all 7 database engines.
+  - icon: 🔍
+    title: Storage Explorer
+    details: Browse backup files across all destinations, inspect metadata, download files, or generate direct download links.
+  - icon: 🚨
+    title: Storage Monitoring & Alerts
+    details: Per-destination monitoring with configurable alerts for usage spikes, storage limit warnings, and missing backups within a defined time window.
+  - icon: 🐳
+    title: Docker
+    details: Multi-arch images (AMD64/ARM64), built-in health checks, graceful shutdown, and SHA-256 integrity verification.
+---
+
+
+## Quick Start
+
+Get DBackup running in minutes with Docker:
+
+::: code-group
+
+```bash [Docker Run]
+docker run -d --name dbackup -p 3000:3000 \
+  -e ENCRYPTION_KEY="$(openssl rand -hex 32)" \
+  -e BETTER_AUTH_SECRET="$(openssl rand -base64 32)" \
+  -e BETTER_AUTH_URL="https://localhost:3000" \
+  -v "$(pwd)/data:/data" \
+  -v "$(pwd)/backups:/backups" \
+  skyfay/dbackup:latest
+```
+
+```yaml [Docker Compose]
+services:
+  dbackup:
+    image: skyfay/dbackup:latest
+    container_name: dbackup
+    restart: always
+    ports:
+      - "3000:3000"
+    environment:
+      - ENCRYPTION_KEY=  # openssl rand -hex 32
+      - BETTER_AUTH_URL=https://localhost:3000
+      - BETTER_AUTH_SECRET=  # openssl rand -base64 32
+    volumes:
+      - ./data:/data              # All persistent data (db, storage, certs)
+      - ./backups:/backups        # Optional: used for local backups
+```
+
+:::
+
+
+Then open [https://localhost:3000](https://localhost:3000) and create your first admin account (accept the self-signed certificate on first visit).
+
+→ **[Full Installation Guide](/user-guide/installation)** for Docker Compose, volumes, and production setup.
+
+## Supported Integrations
+
+:::tabs
+== 🗄️ Databases
+
+| Database | Versions | Modes |
+| :--- | :--- | :--- |
+| **PostgreSQL** | 12, 13, 14, 15, 16, 17, 18 | Direct, SSH |
+| **MySQL** | 5.7, 8.x, 9.x | Direct, SSH |
+| **MariaDB** | 10.x, 11.x | Direct, SSH |
+| **MongoDB** | 4.x, 5.x, 6.x, 7.x, 8.x | Direct, SSH |
+| **Redis** | 6.x, 7.x, 8.x | Direct, SSH |
+| **SQLite** | 3.x | Local, SSH |
+| **Microsoft SQL Server** | 2017, 2019, 2022, Azure SQL Edge | Direct (+ SSH file transfer) |
+
+== ☁️ Storage
+
+| Destination | Details |
+| :--- | :--- |
+| **Local Filesystem** | Store backups directly on the server |
+| **Amazon S3** | Native AWS S3 with storage class support (Standard, IA, Glacier, Deep Archive) |
+| **S3 Compatible** | Any S3-compatible storage (MinIO, Wasabi, etc.) |
+| **Cloudflare R2** | Cloudflare R2 Object Storage |
+| **Hetzner Object Storage** | Hetzner S3 storage (fsn1, nbg1, hel1, ash) |
+| **Google Drive** | Google Drive via OAuth2 |
+| **Dropbox** | Dropbox via OAuth2 with chunked upload support |
+| **Microsoft OneDrive** | OneDrive via Microsoft Graph API / OAuth2 |
+| **SFTP** | SSH/SFTP with password, private key, or SSH agent auth |
+| **FTP / FTPS** | Classic FTP with optional TLS |
+| **WebDAV** | WebDAV servers (Nextcloud, ownCloud, etc.) |
+| **SMB (Samba)** | Windows/Samba network shares (SMB2, SMB3) |
+| **Rsync** | File transfer via rsync over SSH |
+
+== 🔔 Notifications
+
+| Channel | Details |
+| :--- | :--- |
+| **Discord** | Webhook-based notifications with rich embeds |
+| **Slack** | Incoming webhook notifications with Block Kit formatting |
+| **Microsoft Teams** | Adaptive Card notifications via Power Automate webhooks |
+| **Gotify** | Self-hosted push notifications with priority levels |
+| **ntfy** | Topic-based push notifications (self-hosted or ntfy.sh) |
+| **Generic Webhook** | JSON payloads to any HTTP endpoint (PagerDuty, etc.) |
+| **Telegram** | Bot API push notifications to chats, groups, and channels |
+| **SMS (Twilio)** | SMS text message alerts via Twilio API |
+| **Email (SMTP)** | SMTP with SSL/STARTTLS support, multiple recipients |
+
+:::
+
+## Your Backups, Your Control
+
+DBackup is designed as a convenience layer, not a dependency. Every backup it creates is a **standard database dump** (SQL, BSON, RDB, etc.), the same format you'd get from running `pg_dump`, `mysqldump`, or `mongodump` yourself.
+
+Even encrypted backups use **open AES-256-GCM** with a simple sidecar `.meta.json` file for the IV and auth tag. If DBackup is ever unavailable, you can still:
+
+1. **Decrypt** any backup with the included standalone Node.js script (zero external dependencies)
+2. **Decompress** automatically (GZIP or Brotli is handled by the same script)
+3. **Import** the resulting dump directly with your database's native CLI tool
+
+The **[Recovery Kit](/user-guide/security/recovery-kit)** (downloadable from Vault) bundles everything you need: your encryption key, the decryption script, and platform-specific helper scripts for Windows, Linux, and macOS.
+
+::: tip
+Download your Recovery Kit after creating an Encryption Profile and store it offline (USB drive, password manager, printed). It's your safety net if DBackup or the server it runs on is no longer accessible.
+:::
+
+## Architecture at a Glance
+
+DBackup is built with modern technologies:
+
+- **Frontend**: Next.js 16 (App Router), React, Shadcn UI
+- **Backend**: Next.js Server Actions, Prisma ORM
+- **Database**: SQLite for application state
+- **Streaming**: Native Node.js streams for efficient encryption/compression
+
+The plugin-based adapter architecture makes it easy to add new databases, storage providers, or notification channels.
+
+## Community & Support
+
+- 💬 **Discord**: Join our community at [https://dc.skyfay.ch](https://dc.skyfay.ch)
+- 📝 **Documentation**: Full guides and API reference in this wiki
+- 🔗 **API Reference**: Interactive API docs at [api.dbackup.app](https://api.dbackup.app) or in-app at `/docs/api`
+- 🐛 **Issues**: Report bugs or request features on [GitHub Issues](https://github.com/Skyfay/DBackup/issues)
+- 📧 **Support**: General questions and support via [support@dbackup.app](mailto:support@dbackup.app)
+- 🔒 **Security**: Report vulnerabilities responsibly via [security@dbackup.app](mailto:security@dbackup.app) (please do **not** open public issues for security reports)
+
+## 🤖 AI Development Transparency
+
+### Architecture & Concept
+
+The system architecture, infrastructure design, strict technology stack selection, and feature specifications for DBackup were entirely conceptualized and directed by a human System Engineer to solve real-world infrastructure challenges.
+
+### Implementation
+
+The application code was generated by AI coding agents following detailed architectural specifications and coding guidelines. All features were manually tested for correctness, stability, and real-world reliability. Automated unit tests (Vitest) and static security audits complement the manual QA process.
+
+### Open for Review
+
+DBackup is thoroughly tested and used in production, but a formal manual security audit by an external developer has not yet been completed. If you are a software developer or cybersecurity professional, your expertise is highly welcome! We invite the open-source community to review the code, submit PRs, and help us elevate DBackup to a fully verified, enterprise-ready standard.
+
+> **Security Disclosure**: If you discover a security vulnerability, please **do not** open a public GitHub issue. Instead, report it responsibly via email to **[security@dbackup.app](mailto:security@dbackup.app)**.
